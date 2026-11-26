@@ -640,7 +640,10 @@ CxPlatPoolAllocUninitialized(
     }
     CxPlatLockRelease(&Pool->Lock);
     if (Header == NULL) {
-        Header = (CXPLAT_POOL_HEADER*)CxPlatAlloc(Pool->Size, Pool->Tag);
+        //
+        // The caller initializes the element, so a refill skips the zeroing CxPlatAlloc does.
+        //
+        Header = (CXPLAT_POOL_HEADER*)CxPlatAllocUninitialized(Pool->Size, Pool->Tag);
         if (Header == NULL) {
             return NULL;
         }
