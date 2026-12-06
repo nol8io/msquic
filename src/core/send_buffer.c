@@ -154,25 +154,16 @@ QuicSendBufferFill(
         QUIC_STREAM* Stream = CXPLAT_CONTAINING_RECORD(Entry, QUIC_STREAM, SendLink);
         Entry = Entry->Flink;
 
-#if DEBUG
-        //
-        // Sanity check: SendBufferBookmark should always point to the
-        // first unbuffered send request (if there is one), and no requests
-        // after SendBufferBookmark should be buffered yet (i.e., buffering
-        // should happen in order).
-        //
-        Req = Stream->SendRequests;
-        while (Req != NULL && !!(Req->Flags & QUIC_SEND_FLAG_BUFFERED)) {
-            Req = Req->Next;
-        }
-        CXPLAT_DBG_ASSERT(Req == Stream->SendBufferBookmark);
-        while (Req != NULL) {
-            CXPLAT_DBG_ASSERT(!(Req->Flags & QUIC_SEND_FLAG_BUFFERED));
-            Req = Req->Next;
-        }
-#endif
-
         Req = Stream->SendBufferBookmark;
+
+        //
+        // Sanity check: SendBufferBookmark points to the first unbuffered
+        // send request, if there is one. Only the bookmark itself is checked
+        // here: walking the whole queue on every call made a debug build
+        // quadratic in the number of queued requests.
+        //
+        CXPLAT_DBG_ASSERT(
+            Req == NULL || !(Req->Flags & QUIC_SEND_FLAG_BUFFERED));
 
         //
         // Buffer as many requests as we can before moving to the next stream.
