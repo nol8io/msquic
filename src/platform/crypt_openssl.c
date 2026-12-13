@@ -133,7 +133,14 @@ CxPlatCryptInitialize(
 {
     EVP_MAC *mac = NULL;
 
-    if (OPENSSL_init_ssl(OPENSSL_INIT_LOAD_CONFIG, NULL) == 0) {
+    //
+    // No exit handler: a process may exit while a worker still releases a
+    // connection's TLS state, and OpenSSL's cleanup would free the locks that
+    // release takes. Where OpenSSL is shared with the host this holds for the
+    // whole process, and only if no OpenSSL initialization came before it.
+    //
+    if (OPENSSL_init_ssl(
+            OPENSSL_INIT_LOAD_CONFIG | OPENSSL_INIT_NO_ATEXIT, NULL) == 0) {
         QuicTraceEvent(
             LibraryError,
             "[ lib] ERROR, %s.",
