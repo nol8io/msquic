@@ -446,10 +446,12 @@ RunLoad(
     CredentialFileLoad Load,
     EVP_PKEY* Key,
     const std::string& Path,
-    const std::string* PipeContent
+    const std::string* PipeContent,
+    const char* Password = nullptr
     )
 {
     SSL_CTX* Ctx = SSL_CTX_new(TLS_method());
+    SSL_CTX_set_default_passwd_cb_userdata(Ctx, const_cast<char*>(Password));
     if (Key != nullptr) {
         SSL_CTX_use_PrivateKey(Ctx, Key);
     }
@@ -487,18 +489,76 @@ ExpectSameResult(
     CredentialFileLoad OpenSsl,
     EVP_PKEY* Key,
     const std::string& Path,
-    const std::string* PipeContent = nullptr
+    const std::string* PipeContent = nullptr,
+    const char* Password = nullptr
     )
 {
     SCOPED_TRACE(Path);
-    const Outcome Expected = RunLoad(OpenSsl, Key, Path, PipeContent);
-    const Outcome Actual = RunLoad(Ours, Key, Path, PipeContent);
+    const Outcome Expected = RunLoad(OpenSsl, Key, Path, PipeContent, Password);
+    const Outcome Actual = RunLoad(Ours, Key, Path, PipeContent, Password);
     EXPECT_EQ(Actual.Result, Expected.Result);
     EXPECT_EQ(Actual.ChainLength, Expected.ChainLength);
     EXPECT_EQ(Actual.KeyMatches, Expected.KeyMatches);
+    EXPECT_EQ(Actual.Reason, Expected.Reason);
     if (Actual.Result != 1) {
         EXPECT_TRUE(Actual.Reason);
     }
+}
+
+static int
+EncodeCertificate(
+    const void* Cert,
+    unsigned char** Out
+    )
+{
+    return i2d_X509(static_cast<const X509*>(Cert), Out);
+}
+
+static std::string
+ProtectedCertificate(
+    const X509* Cert,
+    const char* Password
+    )
+{
+    BIO* Bio = BIO_new(BIO_s_mem());
+    PEM_ASN1_write_bio(
+        EncodeCertificate, PEM_STRING_X509, Bio, Cert, EVP_aes_256_cbc(),
+        (const unsigned char*)Password, (int)strlen(Password), nullptr, nullptr);
+    return Contents(Bio);
+}
+
+//
+// A certificate block can be protected too: the context's password callback, here
+// OpenSSL's own over the user data, opens it.
+//
+TEST(FreedKey, ProtectedCertificateBlocks)
+{
+    Folder Files;
+    const Identity Id("RSA");
+    const Identity Other("RSA");
+    const std::string Paths[] = {
+        Files.File("leaf.pem", ProtectedCertificate(Id.Cert, "secret") + Other.CertPem),
+        Files.File("issuer.pem", Id.CertPem + ProtectedCertificate(Other.Cert, "secret")),
+    };
+    for (const auto& Path : Paths) {
+        ExpectSameResult(CxPlatTlsUseCertificateChainFile, SSL_CTX_use_certificate_chain_file, Id.Key, Path, nullptr, "secret");
+        const Outcome Actual = RunLoad(CxPlatTlsUseCertificateChainFile, Id.Key, Path, nullptr, "secret");
+        EXPECT_EQ(Actual.Result, 1);
+        EXPECT_EQ(Actual.ChainLength, 1);
+    }
+}
+
+TEST(FreedKey, AnOlderErrorDoesNotFailTheChain)
+{
+    Folder Files;
+    const Identity Id("RSA");
+    const auto Path = Files.File("chain.pem", Id.CertPem);
+    SSL_CTX* Ctx = SSL_CTX_new(TLS_method());
+    SSL_CTX_use_PrivateKey(Ctx, Id.Key);
+    ERR_raise(ERR_LIB_SSL, ERR_R_SYS_LIB); // Left by something before the load.
+    EXPECT_EQ(CxPlatTlsUseCertificateChainFile(Ctx, Path.c_str()), 1);
+    ERR_clear_error();
+    SSL_CTX_free(Ctx);
 }
 
 TEST(FreedKey, SameResultAsOpenSsl)
