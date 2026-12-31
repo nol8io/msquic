@@ -6,7 +6,8 @@
 Abstract:
 
     Loads a PEM credential file into an SSL_CTX and cleanses the bytes read from
-    it, which OpenSSL's own two functions leave in the freed stream buffer.
+    it, which OpenSSL's own two functions leave in the freed stream buffer. Not on
+    Windows, where the stream may belong to another C runtime.
 
 --*/
 
@@ -22,7 +23,8 @@ Abstract:
 
 //
 // Opens the file with Buffer as its stream's only buffer. NULL when the file
-// cannot be opened or buffered so.
+// cannot be opened or buffered so. On Windows the stream keeps its own buffer:
+// it is of OpenSSL's C runtime, which may not be this code's.
 //
 static
 BIO*
@@ -32,17 +34,22 @@ CxPlatTlsOpenCredentialFile(
     _In_ size_t BufferLength
     )
 {
-    FILE* File = NULL;
     BIO* Bio = BIO_new_file(Path, "rb");
     if (Bio == NULL) {
         return NULL;
     }
+#ifdef _WIN32
+    UNREFERENCED_PARAMETER(Buffer);
+    UNREFERENCED_PARAMETER(BufferLength);
+#else
+    FILE* File = NULL;
     if (BIO_get_fp(Bio, &File) != 1 ||
         setvbuf(File, Buffer, _IOFBF, BufferLength) != 0) {
         ERR_raise(ERR_LIB_SSL, ERR_R_SYS_LIB);
         BIO_free(Bio);
         return NULL;
     }
+#endif
     return Bio;
 }
 
