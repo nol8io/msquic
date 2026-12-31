@@ -65,6 +65,15 @@ HoldsPieceOfASecret(
 extern "C" void __libc_free(void* Block);
 
 //
+// An allocator a host sets for OpenSSL itself, in the run of the program that asks
+// for it.
+//
+static const char* const HostAllocator = "MSQUIC_FREEDKEY_HOST_ALLOCATOR";
+static void* HostMalloc(size_t Length, const char*, int) { return malloc(Length); }
+static void* HostRealloc(void* Block, size_t Length, const char*, int) { return realloc(Block, Length); }
+static void HostFree(void* Block, const char*, int) { free(Block); }
+
+//
 // Counts the watched frees of a block with some of a key in it; a block that
 // realloc() moves is not seen. Zeroes every block, so that nothing the test
 // freed itself is found again in a block made of it.
@@ -371,6 +380,24 @@ TEST(FreedKey, SecondInitialization)
     RunKeyFile();
 }
 
+//
+// A host that shares this copy of OpenSSL and set its own allocator keeps it: the
+// death test runs the program again, which sets one before MsQuic opens.
+//
+TEST(FreedKey, AHostsAllocatorStays)
+{
+    ::testing::FLAGS_gtest_death_test_style = "threadsafe";
+    setenv(HostAllocator, "1", 1);
+    EXPECT_EXIT(
+        {
+            CRYPTO_malloc_fn Malloc = nullptr;
+            CRYPTO_get_mem_functions(&Malloc, nullptr, nullptr);
+            _exit(Malloc == HostMalloc ? 0 : 1);
+        },
+        ::testing::ExitedWithCode(0), "");
+    unsetenv(HostAllocator);
+}
+
 TEST(FreedKey, TheWatchSees)
 {
     Folder Files;
@@ -500,6 +527,9 @@ TEST(FreedKey, SameResultAsOpenSsl)
 }
 
 int main(int argc, char** argv) {
+    if (getenv(HostAllocator) != nullptr && !CRYPTO_set_mem_functions(HostMalloc, HostRealloc, HostFree)) {
+        return 1;
+    }
     //
     // Before anything here calls OpenSSL: MsQuic installs its allocator only if
     // nothing has allocated yet.

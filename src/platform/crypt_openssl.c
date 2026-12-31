@@ -211,10 +211,15 @@ CxPlatCryptInitialize(
 
 #ifdef CXPLAT_OPENSSL_CLEANSES_FREES
     //
-    // Refused once this copy of OpenSSL has allocated, which happens only where
-    // the host uses the same copy: it then keeps its allocator.
+    // A host that uses the same copy of OpenSSL keeps an allocator it has set.
+    // Once that copy has allocated with its own, OpenSSL refuses another.
     //
-    if (!CRYPTO_set_mem_functions(
+    CRYPTO_malloc_fn Malloc = NULL;
+    CRYPTO_realloc_fn Realloc = NULL;
+    CRYPTO_free_fn Free = NULL;
+    CRYPTO_get_mem_functions(&Malloc, &Realloc, &Free);
+    if (Malloc == CRYPTO_malloc && Realloc == CRYPTO_realloc && Free == CRYPTO_free &&
+        !CRYPTO_set_mem_functions(
             CxPlatOpenSslMalloc, CxPlatOpenSslRealloc, CxPlatOpenSslFree)) {
         QuicTraceEvent(
             LibraryError,
