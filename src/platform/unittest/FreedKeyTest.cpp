@@ -553,8 +553,11 @@ TEST(FreedKey, AnOlderErrorDoesNotFailTheChain)
     Folder Files;
     const Identity Id("RSA");
     const auto Path = Files.File("chain.pem", Id.CertPem);
+    //
+    // No key on the context: with one, setting the certificate empties the
+    // error queue by itself.
+    //
     SSL_CTX* Ctx = SSL_CTX_new(TLS_method());
-    SSL_CTX_use_PrivateKey(Ctx, Id.Key);
     ERR_raise(ERR_LIB_SSL, ERR_R_SYS_LIB); // Left by something before the load.
     EXPECT_EQ(CxPlatTlsUseCertificateChainFile(Ctx, Path.c_str()), 1);
     ERR_clear_error();
