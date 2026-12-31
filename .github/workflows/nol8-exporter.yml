@@ -1,6 +1,6 @@
-# The nol8 fork's own gate: a connection's TLS exporter is its own, for both TLS libraries on
-# Linux. Upstream's test workflow runs for main and release branches only, and needs runners
-# this fork does not have.
+# The nol8 fork's own gate, for both TLS libraries on Linux: a connection's TLS exporter is its
+# own, and no block freed while a credential is loaded holds any of the private key. Upstream's
+# test workflow runs for main and release branches only, and needs runners this fork does not have.
 name: nol8 TLS exporter
 
 on:
@@ -47,3 +47,8 @@ jobs:
       run: |
         build/bin/Release/msquictest --gtest_filter='*ExportKeyingMaterial*' | tee exporter.log
         grep -q '\[       OK \] Handshake.ConnectionExportKeyingMaterialPerConnection' exporter.log
+    - name: Run the freed-key test
+      # It replaces free(), so it is a program of its own; its key-file test's own line is required.
+      run: |
+        build/bin/Release/msquicfreedkeytest | tee freedkey.log
+        grep -q '\[       OK \] FreedKey.KeyFile' freedkey.log

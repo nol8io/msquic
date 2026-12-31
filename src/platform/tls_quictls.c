@@ -10,6 +10,7 @@ Abstract:
 --*/
 
 #include "platform_internal.h"
+#include "credential_file_openssl.h"
 
 #include "openssl/opensslv.h"
 
@@ -1306,22 +1307,21 @@ CxPlatTlsSecConfigCreate(
         }
 
         Ret =
-            SSL_CTX_use_PrivateKey_file(
+            CxPlatTlsUsePrivateKeyFile(
                 SecurityConfig->SSLCtx,
-                CredConfig->CertificateFile->PrivateKeyFile,
-                SSL_FILETYPE_PEM);
+                CredConfig->CertificateFile->PrivateKeyFile);
         if (Ret != 1) {
             QuicTraceEvent(
                 LibraryErrorStatus,
                 "[ lib] ERROR, %u, %s.",
                 ERR_get_error(),
-                "SSL_CTX_use_PrivateKey_file failed");
+                "CxPlatTlsUsePrivateKeyFile failed");
             Status = QUIC_STATUS_TLS_ERROR;
             goto Exit;
         }
 
         Ret =
-            SSL_CTX_use_certificate_chain_file(
+            CxPlatTlsUseCertificateChainFile(
                 SecurityConfig->SSLCtx,
                 CredConfig->CertificateFile->CertificateFile);
         if (Ret != 1) {
@@ -1329,7 +1329,7 @@ CxPlatTlsSecConfigCreate(
                 LibraryErrorStatus,
                 "[ lib] ERROR, %u, %s.",
                 ERR_get_error(),
-                "SSL_CTX_use_certificate_chain_file failed");
+                "CxPlatTlsUseCertificateChainFile failed");
             Status = QUIC_STATUS_TLS_ERROR;
             goto Exit;
         }
