@@ -34,6 +34,15 @@ Abstract:
 #ifdef _WIN32
 #pragma warning(pop)
 #endif
+
+//
+// Only MsQuic's own copy of OpenSSL: a shared one would keep pointers into this
+// code after MsQuic is unloaded.
+//
+#if defined(__linux__) && !defined(CXPLAT_SYSTEM_CRYPTO)
+#define CXPLAT_OPENSSL_CLEANSES_FREES
+#include <malloc.h>
+#endif
 #ifdef QUIC_CLOG
 #include "crypt_openssl.c.clog.h"
 #endif
@@ -126,12 +135,93 @@ typedef struct CXPLAT_HP_KEY {
     CXPLAT_AEAD_TYPE Aead;
 } CXPLAT_HP_KEY;
 
+#ifdef CXPLAT_OPENSSL_CLEANSES_FREES
+
+//
+// The allocator of MsQuic's own copy of OpenSSL: the C library's, except that a
+// block is cleansed before it is freed. OpenSSL frees many of the blocks it
+// decodes a private key through as they are. All blocks stay plain malloc blocks.
+//
+
+static
+void*
+CxPlatOpenSslMalloc(
+    _In_ size_t Length,
+    _In_opt_z_ const char* File,
+    _In_ int Line
+    )
+{
+    UNREFERENCED_PARAMETER(File);
+    UNREFERENCED_PARAMETER(Line);
+    return Length == 0 ? NULL : malloc(Length);
+}
+
+static
+void
+CxPlatOpenSslFree(
+    _In_opt_ void* Block,
+    _In_opt_z_ const char* File,
+    _In_ int Line
+    )
+{
+    UNREFERENCED_PARAMETER(File);
+    UNREFERENCED_PARAMETER(Line);
+    if (Block != NULL) {
+        OPENSSL_cleanse(Block, malloc_usable_size(Block));
+        free(Block);
+    }
+}
+
+//
+// Always moves: the C library's realloc would free the old block as it is. When
+// out of memory the old block is left as it was.
+//
+static
+void*
+CxPlatOpenSslRealloc(
+    _In_opt_ void* Block,
+    _In_ size_t Length,
+    _In_opt_z_ const char* File,
+    _In_ int Line
+    )
+{
+    if (Block == NULL) {
+        return CxPlatOpenSslMalloc(Length, File, Line);
+    }
+    if (Length == 0) {
+        CxPlatOpenSslFree(Block, File, Line);
+        return NULL;
+    }
+    void* Moved = malloc(Length);
+    if (Moved != NULL) {
+        memcpy(Moved, Block, CXPLAT_MIN(malloc_usable_size(Block), Length));
+        CxPlatOpenSslFree(Block, File, Line);
+    }
+    return Moved;
+}
+
+#endif // CXPLAT_OPENSSL_CLEANSES_FREES
+
 QUIC_STATUS
 CxPlatCryptInitialize(
     void
     )
 {
     EVP_MAC *mac = NULL;
+
+#ifdef CXPLAT_OPENSSL_CLEANSES_FREES
+    //
+    // Refused once this copy of OpenSSL has allocated, which happens only where
+    // the host uses the same copy: it then keeps its allocator.
+    //
+    if (!CRYPTO_set_mem_functions(
+            CxPlatOpenSslMalloc, CxPlatOpenSslRealloc, CxPlatOpenSslFree)) {
+        QuicTraceEvent(
+            LibraryError,
+            "[ lib] ERROR, %s.",
+            "CRYPTO_set_mem_functions refused");
+    }
+#endif
 
     //
     // No exit handler: a process may exit while a worker still releases a
